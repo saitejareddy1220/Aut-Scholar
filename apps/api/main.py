@@ -279,6 +279,11 @@ async def get_run_status(run_id: int):
                 metrics_summary.clusters_created = int(metric.value)
             elif metric.name == "gaps_identified":
                 metrics_summary.gaps_identified = int(metric.value)
+        
+        # UI consistency: If papers_fetched wasn't explicitly tracked, use papers_discovered
+        # This prevents confusing "0 fetched but 20 ranked" in the UI
+        if metrics_summary.papers_fetched == 0 and metrics_summary.papers_discovered > 0:
+            metrics_summary.papers_fetched = metrics_summary.papers_discovered
             elif metric.stage == "completed" and metric.name == "total_duration":
                 metrics_summary.total_duration = metric.value
 
