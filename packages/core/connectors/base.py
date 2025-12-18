@@ -46,6 +46,7 @@ class BaseConnector(ABC):
         rate_limit: int = 10,  # requests per minute
         timeout: float = 30.0,  # seconds
         cache_ttl: int = 3600,  # seconds (1 hour)
+        min_request_interval: float = 0.0,  # minimum seconds between requests
     ):
         """
         Initialize base connector.
@@ -55,14 +56,17 @@ class BaseConnector(ABC):
             rate_limit: Maximum requests per minute
             timeout: Request timeout in seconds
             cache_ttl: Cache time-to-live in seconds
+            min_request_interval: Minimum seconds between requests (0 = disabled)
         """
         self.redis_client = redis_client
         self.rate_limit = rate_limit
         self.timeout = timeout
         self.cache_ttl = cache_ttl
+        self.min_request_interval = min_request_interval
 
         # Rate limiting state
         self._request_times: List[datetime] = []
+        self._last_request_time: Optional[float] = None
 
         # HTTP client
         self.http_client = httpx.AsyncClient(
@@ -121,7 +125,21 @@ class BaseConnector(ABC):
             print(f"⚠️  Cache write error: {e}")
 
     async def _check_rate_limit(self):
-        """Check and enforce rate limiting"""
+        """Check and enforce rate limiting (per-minute + per-request throttling)"""
+        # Per-request throttling (minimum interval between requests)
+        if self.min_request_interval > 0 and self._last_request_time is not None:
+            import time
+            elapsed = time.time() - self._last_request_time
+            if elapsed < self.min_request_interval:
+                wait_time = self.min_request_interval - elapsed
+                # Add small jitter to avoid bursts
+                import random
+                jitter = random.uniform(0, 0.1)
+                total_wait = wait_time + jitter
+                print(f"⏱️  Throttling: waiting {total_wait:.2f}s (min interval: {self.min_request_interval}s)")
+                await asyncio.sleep(total_wait)
+        
+        # Per-minute rate limiting (existing logic)
         now = datetime.utcnow()
         one_minute_ago = now - timedelta(minutes=1)
 
@@ -142,6 +160,10 @@ class BaseConnector(ABC):
 
         # Record this request
         self._request_times.append(now)
+        
+        # Update last request time for throttling
+        import time
+        self._last_request_time = time.time()
 
     @retry(
         stop=stop_after_attempt(3),

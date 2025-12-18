@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     bytez_plan_model: str = Field(default="facebook/bart-large-cnn", env="BYTEZ_PLAN_MODEL")
     bytez_classify_model: str = Field(default="facebook/bart-large-mnli", env="BYTEZ_CLASSIFY_MODEL")
     bytez_summarize_model: str = Field(default="facebook/bart-large-cnn", env="BYTEZ_SUMMARIZE_MODEL")
+    
+    # Connector Rate Limiting
+    arxiv_min_interval_seconds: float = Field(default=3.0, env="ARXIV_MIN_INTERVAL_SECONDS")
+    semscholar_min_interval_seconds: float = Field(default=1.0, env="SEMSCHOLAR_MIN_INTERVAL_SECONDS")
+    
     semantic_scholar_api_key: str = ""
 
     # Database

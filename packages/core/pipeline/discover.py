@@ -49,12 +49,20 @@ async def discover_papers(
         own_arxiv = False
         own_s2 = False
 
-        if "arxiv" in sources and not arxiv_connector:
-            arxiv_connector = ArxivConnector(redis_client=None)
+        if \"arxiv" in sources and not arxiv_connector:
+            from packages.core.config import settings
+            arxiv_connector = ArxivConnector(
+                redis_client=None,
+                min_request_interval=settings.arxiv_min_interval_seconds
+            )
             own_arxiv = True
 
         if "semantic_scholar" in sources and not s2_connector:
-            s2_connector = SemanticScholarConnector(redis_client=None)
+            from packages.core.config import settings
+            s2_connector = SemanticScholarConnector(
+                redis_client=None,
+                min_request_interval=settings.semscholar_min_interval_seconds
+            )
             own_s2 = True
 
         # Fetch from each source
