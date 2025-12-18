@@ -49,7 +49,7 @@ async def discover_papers(
         own_arxiv = False
         own_s2 = False
 
-        if \"arxiv" in sources and not arxiv_connector:
+        if "arxiv" in sources and not arxiv_connector:
             from packages.core.config import settings
             arxiv_connector = ArxivConnector(
                 redis_client=None,
