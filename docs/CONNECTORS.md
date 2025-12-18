@@ -147,6 +147,8 @@ async with SemanticScholarConnector() as s2:
 
 ## Rate Limiting
 
+### Per-Minute Rate Limits
+
 Each connector enforces rate limits automatically:
 
 | Connector | With API Key | Without API Key |
@@ -156,12 +158,42 @@ Each connector enforces rate limits automatically:
 
 When rate limit is reached, the connector automatically waits before proceeding.
 
+### Per-Request Throttling (Production Hardening)
+
+To respect API provider limits, connectors implement **per-request throttling** with configurable minimum intervals:
+
+```bash
+# Environment variables (in .env)
+ARXIV_MIN_INTERVAL_SECONDS=3.0        # Default: 3 seconds between arXiv requests
+SEMSCHOLAR_MIN_INTERVAL_SECONDS=1.0   # Default: 1 second between Semantic Scholar requests
+```
+
+**How it works:**
+- Tracks time of last request
+- If next request comes too soon, sleeps for remaining interval
+- Adds small random jitter (0-0.1s) to prevent synchronized bursts
+- Combines with per-minute limits for comprehensive protection
+
 ```python
-# Rate limiting is automatic - no configuration needed
+# Rate limiting + throttling is automatic - no configuration needed in code
 async with ArxivConnector() as arxiv:
-    # These requests will be rate-limited automatically
+    # These requests will be throttled (min 3s between each)
     for query in ["query1", "query2", "query3"]:
         papers = await arxiv.search(query)
+        # Automatic wait ensures compliance with rate limits
+```
+
+### 429 Retry Handling
+
+Connectors automatically handle `429 Too Many Requests` responses:
+
+1. **Detect 429**: HTTP status code indicates rate limit exceeded
+2. **Check Retry-After**: Read `Retry-After` header if present
+3. **Wait**: Sleep for specified duration (+ small jitter)
+4. **Retry**: Attempt request again (up to 3 times total)
+5. **Exponential Backoff**: 2-10 second backoff between retries
+
+**No manual intervention required** - all retry logic is built into the BaseConnector.
 ```
 
 ## Caching with Redis
@@ -356,9 +388,16 @@ SEMANTIC_SCHOLAR_API_KEY=your_key_here
        pass
    ```
 
-4. **Use Semantic Scholar API key** for better rate limits
+4. **Configure rate limits** for production workloads:
+   ```bash
+   # Adjust in .env based on your API quotas
+   ARXIV_MIN_INTERVAL_SECONDS=3.0
+   SEMSCHOLAR_MIN_INTERVAL_SECONDS=1.0
+   ```
 
-5. **Batch searches** when possible to minimize API calls
+5. **Use Semantic Scholar API key** for better rate limits
+
+6. **Batch searches** when possible to minimize API calls
 
 ## Troubleshooting
 

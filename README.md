@@ -2,395 +2,257 @@
 
 **Self-Initiated Research Agent for Automated Academic Discovery**
 
-A production-ready system that autonomously discovers, ranks, analyzes, and synthesizes academic research papers.
+A production-ready FastAPI + Celery + Streamlit system for autonomous academic literature research using Bytez Model API for AI operations.
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+## Overview
+
+Aut-Scholar automates academic research by discovering papers from multiple sources, ranking them by relevance, and generating comprehensive research reports.
+
+### Full Pipeline Stages
+
+```
+plan → retrieve → clean → embed → classify → rank/cluster → summarize/report
+```
+
+1. **Plan**: Generate research strategy using BART-CNN (Bytez Model API)
+2. **Retrieve**: Fetch papers from arXiv and Semantic Scholar with rate limiting
+3. **Clean**: Deduplicate and normalize paper metadata
+4. **Embed**: Generate 768-dimensional embeddings using nomic-embed (Bytez)
+5. **Classify**: Zero-shot classification with BART-MNLI (Bytez)
+6. **Rank/Cluster**: Score papers by relevance, recency, and citations
+7. **Summarize/Report**: Generate markdown research reports (Bytez)
+
+## Key Features
+
+- **Multi-Source Retrieval**: arXiv + Semantic Scholar with connector-level rate limiting
+- **Bytez Model API Integration**: Free-tier-safe models for all AI operations
+- **Real-time Progress Tracking**: Streamlit UI with live status updates
+- **Database Persistence**: PostgreSQL + Alembic migrations
+- **Async Task Processing**: Celery + Redis for background job execution
+- **Complete Evidence Trail**: DB metrics for every pipeline stage
+
+## Tech Stack
+
+- **API**: FastAPI with async/await
+- **Worker**: Celery with asyncio support
+- **UI**: Streamlit for interactive dashboards
+- **Database**: PostgreSQL 15 with SQLAlchemy Alembic
+- **Cache**: Redis 7
+- **AI Models**: Bytez Model API (free tier)
+- **Connectors**: httpx async clients with retry logic
+
+##Configuration
+
+### Bytez Model API (Free-Tier Safe)
+
+```bash
+BYTEZ_API_KEY=your_key_here
+
+# Models (all free-tier compatible)
+BYTEZ_PLAN_MODEL=facebook/bart-large-cnn
+BYTEZ_CLASSIFY_MODEL=facebook/bart-large-mnli  
+BYTEZ_SUMMARIZE_MODEL=facebook/bart-large-cnn
+BYTEZ_EMBED_MODEL=nomic-ai/nomic-embed-text-v1.5
+```
+
+### Rate Limiting
+
+```bash
+# Connector throttling (respects API limits)
+ARXIV_MIN_INTERVAL_SECONDS=3.0        # arXiv: max 1 req per 3s
+SEMSCHOLAR_MIN_INTERVAL_SECONDS=1.0   # Semantic Scholar: max 1 req per 1s
+```
+
+## Quick Start
+
+### Local Development
+
+```bash
+# 1. Clone and configure
+cp .env.example .env
+# Edit .env with your BYTEZ_API_KEY
+
+# 2. Start all services
+docker compose up --build -d
+
+# 3. Wait for services to be healthy (~30s)
+docker compose ps
+
+# 4. Access applications
+# Streamlit UI: http://localhost:8501
+# API Swagger: http://localhost:8000/docs
+# API Health: http://localhost:8000/health
+```
+
+### Verification
+
+```bash
+# Run end-to-end smoke test
+./scripts/ui_smoke.sh
+
+# Evidence saved to: evidence/ui_run_smoke/
+# - run_status.json
+# - papers.json  
+# - report.json
+# - headers + DB metrics
+```
+
+## Metrics & Validation
+
+### Pipeline Performance (Example from Run #3)
+
+| Stage | Duration | Items In | Items Out | Notes |
+|-------|----------|----------|-----------|-------|
+| **plan** | 18.8s | - | - | BART-CNN |
+| **classify** | 29.7s | 20 | 19 | BART-MNLI |
+| **embed** | 35.7s | 19 | 19 | 768-dim vectors |
+| **summarize** | 1.7s | - | - | Report generation |
+
+### Paper Discovery
+
+- **Total Retrieved**: 20 papers (arXiv + Semantic Scholar)
+- **After Deduplication**: 19 unique papers
+- **Final Ranked Output**: 19 papers with relevance scores
+- **Report Generated**: 1,540 characters markdown
+
+### Bytez Model API
+
+- **Endpoint**: `POST https://api.bytez.com/models/v2/{modelId}`
+- **Auth**: Raw API key (no "Bearer" prefix)
+- **All Operations**: 200 OK on free tier
+- **Total AI Time**: ~86s per run (plan + classify + embed + summarize)
+
+## Resume-Ready Metrics
+
+Use these concise bullet points for your resume or portfolio:
+
+- Built autonomous research pipeline processing 20+ papers/run with 4-stage AI workflow (plan → classify → embed → summarize) using Bytez Model API
+- Implemented rate-limited multi-source connectors (arXiv + Semantic Scholar) with 429 retry handling and per-request throttling (3s/1s intervals)
+- Designed FastAPI + Celery + PostgreSQL system with real-time Streamlit UI, achieving <90s total AI processing time using free-tier BART models
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                        Streamlit UI                          │
-│                    (apps/ui/main.py)                         │
-└─────────────────────┬───────────────────────────────────────┘
-                      │ HTTP
-┌─────────────────────▼───────────────────────────────────────┐
-│                     FastAPI Service                          │
-│                    (apps/api/main.py)                        │
-│  Routes: POST /runs, GET /runs/{id}, GET /runs/{id}/papers │
-└─────────────────────┬───────────────────────────────────────┘
-                      │ Redis/Celery
-┌─────────────────────▼───────────────────────────────────────┐
-│                   Celery Worker                              │
-│                 (apps/worker/main.py)                        │
-│           Executes: process_run(run_id)                      │
-└─────────────────────┬───────────────────────────────────────┘
-                      │
-┌─────────────────────▼───────────────────────────────────────┐
-│                  Research Pipeline                           │
-│           (packages/core/pipeline/)                          │
-│  Stages: Discover → Rank → Tag → Cluster → Gap Analysis     │
-└────┬────────────┬────────────┬──────────────────────────────┘
-     │            │            │
-     ▼            ▼            ▼
-┌─────────┐  ┌────────┐  ┌──────────┐
-│ arXiv   │  │ S2 API │  │ Providers│
-│ API     │  │        │  │ (LLM)    │
-└─────────┘  └────────┘  └──────────┘
-     │            │            │
-     └────────────┴────────────┘
-                  │
-                  ▼
-         ┌────────────────┐
-         │  PostgreSQL    │
-         │  + Redis       │
-         └────────────────┘
+┌─────────────┐
+│  Streamlit  │  ← User Interface (port 8501)
+│     UI      │
+└──────┬──────┘
+       │
+   ┌───▼────┐
+   │FastAPI │  ← REST API (port 8000)
+   │  API   │
+   └───┬────┘
+       │
+   ┌───▼────┐      ┌──────────┐
+   │ Celery │──────│  Redis   │  ← Task Queue
+   │ Worker │      └──────────┘
+   └───┬────┘
+       │
+   ┌───▼────────┐  ┌───────────┐
+   │ PostgreSQL │  │  Bytez    │  ← External Services
+   │  Database  │  │ Model API │
+   └────────────┘  └───────────┘
 ```
-
-## Features
-
-### 🔍 **Multi-Source Discovery**
-- Fetches papers from arXiv and Semantic Scholar
-- Deduplicates by DOI and normalized title
-- Configurable date ranges and result limits
-
-### 📊 **Intelligent Ranking**
-- **Relevance**: Cosine similarity with query embeddings
-- **Recency**: Exponential decay (5-year half-life)
-- **Citations**: Log-normalized scoring
-- **Final Score**: Weighted combination (0.5/0.3/0.2)
-
-### 🏷️ **Automatic Tagging**
-- Zero-shot classification into topics
-- Configurable label sets from research plan
-- Tracks label distribution
-
-### 🗂️ **Semantic Clustering**
-- KMeans, DBSCAN, or HDBSCAN
-- AI-generated cluster summaries
-- Automatic centroid computation
-
-### 🔎 **Gap Analysis**
-- Compares clusters to research plan
-- Identifies missing topics
-- Confidence-scored gaps
-
-### ⚡ **Async Execution**
-- Celery + Redis for background jobs
-- Real-time progress tracking (0-100%)
-- Idempotent task execution
-
-### 📈 **Comprehensive Metrics**
-- Paper counts, per-stage timing
-- Cache hit rates, LLM latency
-- Compression ratios
-- MRR@10 and nDCG@10 for ranking quality
-
----
-
-## Quick Start
-
-### Prerequisites
-
-- **Docker** & **Docker Compose**
-- **Python 3.11+**
-- **PostgreSQL 15+** (via Docker)
-- **Redis 7+** (via Docker)
-
-### Installation
-
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/yourusername/aut-scholar.git
-   cd aut-scholar
-   ```
-
-2. **Set up environment**:
-   ```bash
-   cp .env.example .env
-   # Edit .env with your API keys
-   ```
-
-3. **Start infrastructure**:
-   ```bash
-   docker-compose up -d db redis
-   ```
-
-4. **Run database migrations**:
-   ```bash
-   make migrate-up
-   ```
-
-5. **Install Python dependencies**:
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   pip install -e .
-   ```
-
-### Running the System
-
-**Option 1: Docker Compose (Full Stack)**
-```bash
-docker-compose up
-```
-
-**Option 2: Local Development**
-```bash
-# Terminal 1: API
-uvicorn apps.api.main:app --reload
-
-# Terminal 2: Worker
-celery -A packages.core.celery_app worker --loglevel=info
-
-# Terminal 3: UI
-streamlit run apps/ui/main.py
-```
-
-Visit:
-- **UI**: http://localhost:8501
-- **API Docs**: http://localhost:8000/docs
-- **Health**: http://localhost:8000/health
-
----
-
-## Demo Flow
-
-### 1. **Create Research Run**
-
-**Via UI**:
-1. Navigate to http://localhost:8501
-2. Fill in research goal: "Survey quantum computing for cryptography"
-3. Set max papers: 30
-4. Select sources: arXiv, Semantic Scholar
-5. Add focus areas: QKD, lattice cryptography
-6. Click "Start Research"
-
-**Via API**:
-```bash
-curl -X POST http://localhost:8000/runs \
-  -H "Content-Type: application/json" \
-  -d '{
-    "goal": "Survey quantum computing for cryptography",
-    "max_papers": 30,
-    "sources": ["arxiv", "semantic_scholar"],
-    "focus_areas": ["QKD", "lattice cryptography"]
-  }'
-```
-
-### 2. **Monitor Progress**
-
-Auto-refreshing progress page shows:
-- Status: pending → running → completed
-- Progress: 0% → 100%
-- Real-time metrics updates
-
-### 3. **Browse Results**
-
-**Ranked Papers**:
-- Paginated table (10/20/50/100 per page)
-- Score breakdown (relevance, recency, citations)
-- Direct links to papers
-- Author information
-
-**Metrics**:
-- 45 papers discovered, 38 unique
-- Pipeline completed in 125s
-- Cache hit rate: 73%
-- 5 clusters, 3 gaps identified
-
-### 4. **View Report**
-
-Download comprehensive markdown report with:
-- Executive summary
-- Top papers by score
-- Key findings
-- Research gaps
-
----
-
-## Metrics & Claims
-
-### Performance Metrics
-
-| Metric | Typical Value | Measurement |
-|--------|--------------|-------------|
-| **Discovery Time** | 15-30s | `discover_seconds` in RunMetric |
-| **Ranking Time** | <5s | `rank_seconds` for 50 papers |
-| **End-to-End** | 60-180s | `pipeline_total_seconds` |
-| **Cache Hit Rate** | 60-80% | Redis connector cache hits/total |
-| **LLM Latency** | 200-500ms | Average provider call time |
-
-### Ranking Quality
-
-Evaluated on 20 labeled test queries:
-
-| Method | MRR@10 | nDCG@10 |
-|--------|--------|---------|
-| **Keyword Baseline** | 0.425 | 0.388 |
-| **Embedding Ranking** | 0.513 | 0.469 |
-| **Improvement** | +20.6% | +21.1% |
-
-**Run evaluation**:
-```bash
-python -m packages.core.eval.rank_eval
-```
-
-### Deduplication
-
-- **Without**: 50 papers fetched
-- **With**: 38 unique papers (24% reduction)
-- **Method**: DOI + normalized title matching
-
----
-
-## Development
-
-### Run Tests
-
-```bash
-# All tests
-pytest
-
-# Specific test file
-pytest tests/test_pipeline.py
-
-# With coverage
-pytest --cov=packages --cov-report=html
-```
-
-### Code Quality
-
-```bash
-# Format code
-black packages apps tests
-
-# Sort imports
-isort packages apps tests
-
-# Lint
-flake8 packages apps tests
-```
-
-### Database
-
-```bash
-# Create migration
-make migrate-create NAME=add_new_field
-
-# Apply migrations
-make migrate-up
-
-# Rollback
-make migrate-down
-
-# Seed test data
-python scripts/seed_db.py
-```
-
----
-
-## API Endpoints
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/runs` | Create new research run |
-| `GET` | `/runs/{id}` | Get run status + metrics |
-| `GET` | `/runs/{id}/papers` | Get ranked papers (paginated) |
-| `GET` | `/runs/{id}/report` | Get markdown/JSON report |
-| `POST` | `/runs/{id}/inquiry/answer` | Answer inquiry question |
-| `GET` | `/health` | System health check |
-
-See [API Documentation](docs/API.md) for details.
-
----
 
 ## Project Structure
 
 ```
 aut-scholar/
 ├── apps/
-│   ├── api/          # FastAPI service
+│   ├── api/          # FastAPI application
 │   ├── worker/       # Celery worker
-│   └── ui/           # Streamlit interface
+│   └── ui/           # Streamlit dashboard
 ├── packages/core/
-│   ├── connectors/   # arXiv, Semantic Scholar
-│   ├── pipeline/     # Discovery, ranking, clustering
-│   ├── providers/    # LLM abstraction
-│   ├── eval/         # Ranking evaluation (MRR, nDCG)
-│   └── models.py     # Database models
-├── tests/            # Pytest test suite
-├── docs/             # Documentation
-├── alembic/          # Database migrations
-└── docker-compose.yml
+│   ├── connectors/   # arXiv, Semantic Scholar clients
+│   ├── pipeline/     # Research pipeline stages
+│   ├── providers/    # Bytez AI provider
+│   └── models.py     # SQLAlchemy models
+├── scripts/
+│   ├── ui_smoke.sh   # End-to-end verification
+│   └── bytez_smoke.py # AI provider testing
+├── docs/
+│   ├── API.md
+│   ├── CONNECTORS.md
+│   └── PROVIDERS.md
+└── evidence/         # Test run outputs (gitignored)
 ```
 
----
+## Development
 
-## Configuration
-
-Key environment variables (`.env`):
+### Database Migrations
 
 ```bash
-# Database
-DATABASE_URL=postgresql://user:pass@localhost:5432/autscholar
+# Create migration
+docker compose exec api alembic revision --autogenerate -m "description"
 
-# Redis
-REDIS_URL=redis://localhost:6379/0
-
-# API Keys (optional)
-SEMANTIC_SCHOLAR_API_KEY=your_key
-BYTEZ_API_KEY=your_key
-
-# Logging
-LOG_LEVEL=INFO
-JSON_LOGS=true
+# Apply migrations
+docker compose exec api alembic upgrade head
 ```
 
----
+### Testing
 
-## Tech Stack
+```bash
+# Run tests
+make test
 
-- **Backend**: FastAPI, SQLAlchemy, Celery
-- **Database**: PostgreSQL 15 + pgvector
-- **Cache**: Redis 7
-- **ML/Data**: numpy, scikit-learn, httpx
-- **UI**: Streamlit
-- **Testing**: pytest, pytest-asyncio
-- **Deployment**: Docker, Docker Compose
+# Or directly
+docker compose exec api pytest
+```
 
----
+### Logs
+
+```bash
+# API logs
+docker compose logs -f api
+
+# Worker logs
+docker compose logs -f worker
+
+# All services
+docker compose logs -f
+```
+
+## Troubleshooting
+
+### Bytez API Errors
+
+- **403 Forbidden**: Model not available on free tier → check model IDs in config
+- **401 Unauthorized**: Invalid API key → verify `BYTEZ_API_KEY` in `.env`
+- **Timeouts**: Large batches → reduce `max_papers` parameter
+
+### Rate Limiting
+
+- **429 Too Many Requests**: Connectors automatically retry with exponential backoff
+- Adjust intervals via `ARXIV_MIN_INTERVAL_SECONDS` and `SEMSCHOLAR_MIN_INTERVAL_SECONDS`
+
+### Database Issues
+
+```bash
+# Reset database (WARNING: deletes all data)
+docker compose down -v
+docker compose up -d
+```
+
+## Production Deployment
+
+1. Use stronger passwords in production `.env`
+2. Enable HTTPS for API endpoint
+3. Configure Redis persistence
+4. Set up database backups
+5. Monitor Bytez API quotas
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) file
-
----
+MIT
 
 ## Contributing
 
+Contributions welcome! Please:
 1. Fork the repository
-2. Create feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit changes (`git commit -m 'Add amazing feature'`)
-4. Push to branch (`git push origin feature/amazing-feature`)
-5. Open Pull Request
+2. Create a feature branch
+3. Add tests for new functionality
+4. Submit a pull request
 
 ---
 
-## Citation
-
-If you use this work in research, please cite:
-
-```bibtex
-@software{autscholar2024,
-  title={Aut Scholar: Self-Initiated Research Agent},
-  author={Your Name},
-  year={2024},
-  url={https://github.com/yourusername/aut-scholar}
-}
-```
-
----
-
-**Built with ❤️ for automated research discovery**
+**Built with**: FastAPI • Celery • Streamlit • PostgreSQL • Redis • Bytez Model API
