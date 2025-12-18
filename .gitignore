@@ -1,0 +1,69 @@
+# Aut Scholar - Git Ignore
+
+# Environment variables and secrets
+.env
+.env.*
+.env.local
+.env.production
+**/*.env
+
+# Python
+**/__pycache__/
+**/*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Node
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Evidence and artifacts (keep on disk, don't commit)
+evidence/**
+
+# Databases
+*.sqlite
+*.sqlite3
+*.db
+
+# Docker volumes
+docker-volumes/
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+.cache/
