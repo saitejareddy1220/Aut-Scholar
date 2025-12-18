@@ -3,9 +3,7 @@
 # Environment variables and secrets
 .env
 .env.*
-.env.local
-.env.production
-**/*.env
+!.env.example
 
 # Python
 **/__pycache__/
@@ -43,8 +41,15 @@ node_modules/
 npm-debug.log
 yarn-error.log
 
-# Evidence and artifacts (keep on disk, don't commit)
-evidence/**
+# Documentation (generated/temporary)
+docs/
+
+# Evidence and artifacts (local testing outputs)
+evidence/
+artifacts/
+data/
+tmp/
+downloads/
 
 # Databases
 *.sqlite
